@@ -1,0 +1,63 @@
+name: Android APK Derle
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - run: flutter create . --platforms=android
+      - run: |
+          python3 - << 'EOF'
+          import os, urllib.request, shutil
+
+          os.makedirs("assets", exist_ok=True)
+          urls = [
+              "https://commons.wikimedia.org/wiki/Special:FilePath/Lion_waiting_in_Namibia.jpg?width=512",
+              "https://commons.wikimedia.org/wiki/Special:FilePath/Male_Lion_portrait.jpg?width=512"
+          ]
+          ok = False
+          for u in urls:
+              try:
+                  req = urllib.request.Request(u, headers={"User-Agent": "CimEnerjiRobotApp/1.0"})
+                  with urllib.request.urlopen(req, timeout=20) as r, open("assets/aslan.jpg", "wb") as f:
+                      f.write(r.read())
+                  if os.path.getsize("assets/aslan.jpg") > 5000:
+                      ok = True
+                      break
+              except Exception:
+                  pass
+          if not ok:
+              shutil.copy("android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", "assets/aslan.jpg")
+
+          mp = "android/app/src/main/AndroidManifest.xml"
+          with open(mp, "r", encoding="utf-8") as f:
+              m = f.read()
+          perms = """    <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+              <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+              <application android:usesCleartextTraffic="true" """
+          m = m.replace("<application ", perms, 1)
+          with open(mp, "w", encoding="utf-8") as f:
+              f.write(m)
+
+          if os.path.exists("android/build.gradle"):
+              with open("android/build.gradle", "a", encoding="utf-8") as f:
+                  f.write('\nsubprojects { afterEvaluate { p -> if (p.hasProperty("android") && p.android.namespace == null) { p.android.namespace = p.group.toString() } } }\n')
+          elif os.path.exists("android/build.gradle.kts"):
+              with open("android/build.gradle.kts", "a", encoding="utf-8") as f:
+                  f.write('\nsubprojects { afterEvaluate { extensions.findByName("android")?.let { ext -> val getNs = ext.javaClass.getMethod("getNamespace"); if (getNs.invoke(ext) == null) { ext.javaClass.getMethod("setNamespace", String::class.java).invoke(ext, group.toString()) } } } }\n')
+          EOF
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cim-enerji-robot-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
